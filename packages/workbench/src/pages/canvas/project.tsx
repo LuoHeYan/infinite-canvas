@@ -4,7 +4,7 @@ import { getPluginErrorMessage, PluginError } from "@infinite-canvas/shared/plug
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type SetStateAction } from "react";
 import type { DragEvent as ReactDragEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { Group, LoaderCircle, Video } from "lucide-react";
+import { ChevronDown, Group, LoaderCircle, Video } from "lucide-react";
 import { saveAs } from "file-saver";
 
 import { useConfigStore } from "@workbench/stores/use-config-store";
@@ -491,6 +491,7 @@ function InfiniteCanvasPage({ project, session }: { project: CanvasProject; sess
     const toolbarNode = (toolbarNodeId ? nodeById.get(toolbarNodeId) || null : null) || (singleSelectedNodeId ? nodeById.get(singleSelectedNodeId) || null : null);
     const panelNode = dialogNodeId ? nodeById.get(dialogNodeId) : undefined;
     const fullscreenNode = panelNode && getNodeDefinition(panelNode.type)?.panelPresentation === "fullscreen" ? panelNode : null;
+    const compactPanelNode = size.width < 1024 && panelNode && !fullscreenNode && !isNodeResizing && !selectionBox && !getNodeDefinition(panelNode.type)?.hidePanel ? panelNode : null;
     const infoNode = nodeInfo ? nodeById.get(nodeInfo.nodeId) || null : null;
     const hasMultipleSelectedNodes = selectedNodeIds.size > 1;
     const selectedNodes = useMemo(() => nodes.filter((node) => selectedNodeIds.has(node.id)), [nodes, selectedNodeIds]);
@@ -693,12 +694,12 @@ function InfiniteCanvasPage({ project, session }: { project: CanvasProject; sess
     }, []);
 
     // Capture-phase selection lets any inner element, including textarea or iframe, select the node and show its toolbar.
-    // It only selects; body onMouseDown still starts dragging, so text selection inside editors does not drag the node.
+    // It only selects; the body starts dragging, so text selection inside editors does not drag the node.
     // Cache the capture result for the following bubbling drag handler to avoid applying shift-selection twice.
     const pendingSelectionRef = useRef<Set<string> | null>(null);
     const handleNodeSelectCapture = useCallback(
-        (event: ReactMouseEvent, nodeId: string) => {
-            if (event.button !== 0) return;
+        (event: ReactPointerEvent, nodeId: string) => {
+            if (event.button !== 0 || !event.isPrimary) return;
             setContextMenu(null);
             setHoveredNodeId(null);
             setSelectedConnectionId(null);
@@ -708,8 +709,11 @@ function InfiniteCanvasPage({ project, session }: { project: CanvasProject; sess
         [selectNodeByEvent],
     );
 
-    const handleNodeMouseDown = useCallback((event: ReactMouseEvent, nodeId: string) => {
+    const handleNodePointerDown = useCallback((event: ReactPointerEvent, nodeId: string) => {
+        if ((event.target as Element).closest("button,a,input,textarea,select,[contenteditable='true'],[data-canvas-no-zoom],video,audio")) return;
+        event.preventDefault();
         event.stopPropagation();
+        event.currentTarget.setPointerCapture(event.pointerId);
         // Capture already selected the node; this only starts dragging, with a fallback selection if capture did not run.
         const currentNodes = nodesRef.current;
         const nextSelected = pendingSelectionRef.current ?? selectNodeByEvent(event, nodeId).nextSelected;
@@ -744,7 +748,7 @@ function InfiniteCanvasPage({ project, session }: { project: CanvasProject; sess
         }
         if (!dragRef.current.isDraggingNode) return;
 
-        const wasClick = !dragRef.current.hasMoved && dragRef.current.initialSelectedNodes.size === 1;
+        const wasClick = clientX != null && !dragRef.current.hasMoved && dragRef.current.initialSelectedNodes.size === 1;
         const clickedNodeId = dragRef.current.initialSelectedNodes.keys().next().value;
         const currentViewport = viewportRef.current;
         const dx = clientX == null ? 0 : (clientX - dragRef.current.startX) / currentViewport.k;
@@ -799,8 +803,8 @@ function InfiniteCanvasPage({ project, session }: { project: CanvasProject; sess
         }
     }, [focusNode]);
 
-    const handleGlobalMouseMove = useCallback(
-        (event: MouseEvent) => {
+    const handleGlobalDragMove = useCallback(
+        (event: PointerEvent) => {
             const currentViewport = viewportRef.current;
 
             if (dragRef.current.isDraggingNode) {
@@ -843,6 +847,7 @@ function InfiniteCanvasPage({ project, session }: { project: CanvasProject; sess
 
     const handleGlobalPointerMove = useCallback(
         (event: PointerEvent) => {
+            handleGlobalDragMove(event);
             const currentSelection = selectionBoxRef.current;
             if (!currentSelection) return;
 
@@ -871,11 +876,11 @@ function InfiniteCanvasPage({ project, session }: { project: CanvasProject; sess
             setSelectionBox(nextSelectionBox);
             setSelectedNodeIds(nextSelected);
         },
-        [screenToCanvas],
+        [handleGlobalDragMove, screenToCanvas],
     );
 
-    const handleGlobalMouseUp = useCallback(
-        (event: MouseEvent) => {
+    const handleGlobalPointerUp = useCallback(
+        (event: PointerEvent) => {
             finishNodeDrag(event.clientX, event.clientY);
 
             selectionBoxRef.current = null;
@@ -900,24 +905,26 @@ function InfiniteCanvasPage({ project, session }: { project: CanvasProject; sess
         [connectNodes, finishNodeDrag, getConnectionDropTarget, screenToCanvas, setConnecting],
     );
 
+    const cancelCanvasInteraction = useCallback(() => {
+        finishNodeDrag();
+        selectionBoxRef.current = null;
+        setSelectionBox(null);
+        setConnecting(null);
+        setContextMenu(null);
+    }, [finishNodeDrag, setConnecting]);
+
     useEffect(() => {
-        const handlePointerUp = (event: PointerEvent) => finishNodeDrag(event.clientX, event.clientY);
-        const cancelNodeDrag = () => finishNodeDrag();
-        window.addEventListener("mousemove", handleGlobalMouseMove);
-        window.addEventListener("mouseup", handleGlobalMouseUp);
-        window.addEventListener("pointerup", handlePointerUp);
-        window.addEventListener("pointercancel", cancelNodeDrag);
-        window.addEventListener("blur", cancelNodeDrag);
+        window.addEventListener("pointerup", handleGlobalPointerUp);
+        window.addEventListener("pointercancel", cancelCanvasInteraction);
+        window.addEventListener("blur", cancelCanvasInteraction);
         window.addEventListener("pointermove", handleGlobalPointerMove);
         return () => {
-            window.removeEventListener("mousemove", handleGlobalMouseMove);
-            window.removeEventListener("mouseup", handleGlobalMouseUp);
-            window.removeEventListener("pointerup", handlePointerUp);
-            window.removeEventListener("pointercancel", cancelNodeDrag);
-            window.removeEventListener("blur", cancelNodeDrag);
+            window.removeEventListener("pointerup", handleGlobalPointerUp);
+            window.removeEventListener("pointercancel", cancelCanvasInteraction);
+            window.removeEventListener("blur", cancelCanvasInteraction);
             window.removeEventListener("pointermove", handleGlobalPointerMove);
         };
-    }, [finishNodeDrag, handleGlobalMouseMove, handleGlobalMouseUp, handleGlobalPointerMove]);
+    }, [cancelCanvasInteraction, handleGlobalPointerUp, handleGlobalPointerMove]);
 
     useEffect(() => {
         const handleKeyDown = (event: KeyboardEvent) => {
@@ -1006,8 +1013,11 @@ function InfiniteCanvasPage({ project, session }: { project: CanvasProject; sess
     }, [commandOptions, copySelectedNodes, nodeInfo, pasteClipboard, redoCanvas, selectedConnectionId, session, setConnecting, undoCanvas]);
 
     const handleConnectStart = useCallback(
-        (event: ReactMouseEvent, nodeId: string, handleType: "source" | "target") => {
+        (event: ReactPointerEvent, nodeId: string, handleType: "source" | "target") => {
+            if (event.button !== 0 || !event.isPrimary) return;
+            event.preventDefault();
             event.stopPropagation();
+            event.currentTarget.setPointerCapture(event.pointerId);
             setMouseWorld(screenToCanvas(event.clientX, event.clientY));
             setConnecting({ nodeId, handleType });
             connectionTargetNodeIdRef.current = null;
@@ -1090,7 +1100,7 @@ function InfiniteCanvasPage({ project, session }: { project: CanvasProject; sess
     }, []);
 
     return (
-        <main className="isolate flex h-full min-h-0 overflow-hidden" style={{ background: theme.canvas.background, color: theme.node.text }}>
+        <main className="relative isolate flex h-full min-h-0 overflow-hidden" data-node-panel-open={Boolean(compactPanelNode)} style={{ background: theme.canvas.background, color: theme.node.text }}>
             {view ? <CanvasSidePanel view={view} /> : null}
             <section className="relative min-w-0 flex-1 overflow-hidden">
                 {view ? <CanvasChrome session={session} view={view} /> : null}
@@ -1108,6 +1118,7 @@ function InfiniteCanvasPage({ project, session }: { project: CanvasProject; sess
                         if (!referencePickerNodeId) handleCanvasMouseDown(event);
                     }}
                     onCanvasDeselect={referencePickerNodeId ? undefined : deselectCanvas}
+                    onGestureStart={cancelCanvasInteraction}
                     onCanvasDoubleClick={(event) => {
                         if (referencePickerNodeId) return;
                         setContextMenu(null);
@@ -1150,12 +1161,12 @@ function InfiniteCanvasPage({ project, session }: { project: CanvasProject; sess
                             isConnectionTarget={connectionTargetNodeId === node.id}
                             isConnecting={Boolean(connectingParams)}
                             referenceSelectionState={!referenceConnectedNodeIds ? undefined : node.id === referencePickerNodeId ? "target" : referenceConnectedNodeIds.has(node.id) || !isCanvasReferenceNode(node, nodes) ? "disabled" : "available"}
-                            showPanel={!fullscreenNode && !isNodeResizing && dialogNodeId === node.id && !selectionBox && !getNodeDefinition(node.type)?.hidePanel}
+                            showPanel={!compactPanelNode && !fullscreenNode && !isNodeResizing && dialogNodeId === node.id && !selectionBox && !getNodeDefinition(node.type)?.hidePanel}
                             isGroupDropTarget={dropTargetGroupId === node.id}
                             pluginHost={pluginHost}
                             registryVersion={nodeRegistryVersion}
                             renderPanel={dialogNodeId === node.id ? renderPluginPanel : undefined}
-                            onMouseDown={handleNodeMouseDown}
+                            onPointerDown={handleNodePointerDown}
                             onSelectCapture={handleNodeSelectCapture}
                             onHoverStart={handleNodeHoverStart}
                             onHoverEnd={handleNodeHoverEnd}
@@ -1212,6 +1223,10 @@ function InfiniteCanvasPage({ project, session }: { project: CanvasProject; sess
                     />
                 ) : null}
 
+                {compactPanelNode ? <div data-node-panel={compactPanelNode.id} data-canvas-no-zoom className="absolute inset-x-2 bottom-[calc(env(safe-area-inset-bottom)+76px)] z-40">
+                    <button type="button" aria-label="收起节点面板" title="收起节点面板" className="absolute bottom-full right-0 mb-1 grid size-11 place-items-center rounded-lg hover:bg-black/5 dark:hover:bg-white/10" style={{ background: theme.toolbar.panel, color: theme.node.text }} onClick={() => setDialogNodeId(null)}><ChevronDown className="size-5" /></button>
+                    <div className="max-h-[calc(100dvh-16rem-env(safe-area-inset-bottom))] overflow-y-auto">{renderPluginPanel(compactPanelNode)}</div>
+                </div> : null}
                 {fullscreenNode && renderPluginPanel(fullscreenNode)}
                 <PluginPanels />
                 {view ? <CanvasToolbar session={session} view={view} /> : null}

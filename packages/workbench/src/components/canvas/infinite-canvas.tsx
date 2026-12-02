@@ -12,6 +12,7 @@ type InfiniteCanvasProps = {
     onViewportChange: (viewport: ViewportTransform) => void;
     onCanvasMouseDown?: (event: React.PointerEvent<HTMLDivElement>) => void;
     onCanvasDeselect?: () => void;
+    onGestureStart?: () => void;
     onCanvasDoubleClick?: (event: React.MouseEvent<HTMLDivElement>) => void;
     onContextMenu?: (event: React.MouseEvent) => void;
     onDrop?: (event: React.DragEvent<HTMLDivElement>) => void;
@@ -20,7 +21,7 @@ type InfiniteCanvasProps = {
 
 const navigationBoundary = "[data-canvas-no-zoom],[role='dialog'],[role='alertdialog'],[role='menu'],[role='listbox']";
 
-export function InfiniteCanvas({ containerRef, viewport, tool, backgroundMode = "lines", onViewportChange, onCanvasMouseDown, onCanvasDeselect, onCanvasDoubleClick, onContextMenu, onDrop, children }: InfiniteCanvasProps) {
+export function InfiniteCanvas({ containerRef, viewport, tool, backgroundMode = "lines", onViewportChange, onCanvasMouseDown, onCanvasDeselect, onGestureStart, onCanvasDoubleClick, onContextMenu, onDrop, children }: InfiniteCanvasProps) {
     const theme = canvasThemes[useThemeStore((state) => state.theme)];
     const panState = useRef({
         isPanning: false,
@@ -34,6 +35,8 @@ export function InfiniteCanvas({ containerRef, viewport, tool, backgroundMode = 
     const scaleRef = useRef(viewport.k);
     const frameRef = useRef<number | null>(null);
     const nextViewportRef = useRef<ViewportTransform | null>(null);
+    const touches = useRef(new Map<number, { x: number; y: number }>());
+    const pinch = useRef<{ distance: number; x: number; y: number; scale: number } | null>(null);
     const [isSpacePressed, setIsSpacePressed] = useState(false);
     const [isControlPressed, setIsControlPressed] = useState(false);
     const [isPanning, setIsPanning] = useState(false);
@@ -73,6 +76,8 @@ export function InfiniteCanvas({ containerRef, viewport, tool, backgroundMode = 
         };
 
         const handleBlur = () => {
+            touches.current.clear();
+            pinch.current = null;
             canvasSpaceHeld = false;
             setIsSpacePressed(false);
             setIsControlPressed(false);
@@ -115,13 +120,14 @@ export function InfiniteCanvas({ containerRef, viewport, tool, backgroundMode = 
     };
 
     const handlePointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
+        if (!event.isPrimary || pinch.current) return;
         const target = event.target instanceof Element ? event.target : null;
         if (!target || !event.currentTarget.contains(target) || target.closest(navigationBoundary)) return;
         if (target?.closest("[data-connection-create-menu]")) return;
         const isBackgroundClick = !target?.closest("[data-node-id],[data-connection-id]");
         const temporaryTool = event.ctrlKey || isSpacePressed;
         const activeTool = temporaryTool ? (tool === "select" ? "pan" : "select") : tool;
-        const shouldPan = event.button === 1 || (event.button === 0 && activeTool === "pan" && isBackgroundClick);
+        const shouldPan = event.button === 1 || (event.button === 0 && (activeTool === "pan" || event.pointerType === "touch") && isBackgroundClick);
 
         if (shouldPan) {
             event.preventDefault();
@@ -145,6 +151,57 @@ export function InfiniteCanvas({ containerRef, viewport, tool, backgroundMode = 
             event.currentTarget.setPointerCapture(event.pointerId);
             onCanvasMouseDown?.(event);
         }
+    };
+
+    const handleTouchStart = (event: React.PointerEvent<HTMLDivElement>) => {
+        if (event.pointerType !== "touch" || !(event.target instanceof Element) || !event.currentTarget.contains(event.target) || event.target.closest(navigationBoundary)) return;
+        if (event.isPrimary) touches.current.clear();
+        touches.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
+        if (touches.current.size < 2) return;
+        event.preventDefault();
+        event.stopPropagation();
+        event.currentTarget.setPointerCapture(event.pointerId);
+        if (pinch.current) return;
+        onGestureStart?.();
+        panState.current.isPanning = false;
+        setIsPanning(false);
+        document.body.style.cursor = "";
+        const [first, second] = [...touches.current.values()];
+        const rect = event.currentTarget.getBoundingClientRect();
+        const current = nextViewportRef.current ?? viewport;
+        pinch.current = {
+            distance: Math.hypot(second.x - first.x, second.y - first.y),
+            x: ((first.x + second.x) / 2 - rect.left - current.x) / current.k,
+            y: ((first.y + second.y) / 2 - rect.top - current.y) / current.k,
+            scale: current.k,
+        };
+    };
+
+    const handleTouchMove = (event: React.PointerEvent<HTMLDivElement>) => {
+        if (!touches.current.has(event.pointerId)) return;
+        touches.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
+        const gesture = pinch.current;
+        if (!gesture) return;
+        event.preventDefault();
+        event.stopPropagation();
+        if (touches.current.size < 2) return;
+        const [first, second] = [...touches.current.values()];
+        const rect = event.currentTarget.getBoundingClientRect();
+        const k = Math.min(5, Math.max(0.05, gesture.scale * Math.hypot(second.x - first.x, second.y - first.y) / (gesture.distance || 1)));
+        nextViewportRef.current = { x: (first.x + second.x) / 2 - rect.left - gesture.x * k, y: (first.y + second.y) / 2 - rect.top - gesture.y * k, k };
+        if (frameRef.current) return;
+        frameRef.current = requestAnimationFrame(() => {
+            frameRef.current = null;
+            if (nextViewportRef.current) onViewportChange(nextViewportRef.current);
+            nextViewportRef.current = null;
+        });
+    };
+
+    const handleTouchEnd = (event: React.PointerEvent<HTMLDivElement>) => {
+        touches.current.delete(event.pointerId);
+        if (!pinch.current) return;
+        event.stopPropagation();
+        if (!touches.current.size) pinch.current = null;
     };
 
     const handleDoubleClick = (event: React.MouseEvent<HTMLDivElement>) => {
@@ -172,6 +229,7 @@ export function InfiniteCanvas({ containerRef, viewport, tool, backgroundMode = 
             frameRef.current = requestAnimationFrame(() => {
                 frameRef.current = null;
                 if (nextViewportRef.current) onViewportChange(nextViewportRef.current);
+                nextViewportRef.current = null;
             });
         };
 
@@ -219,7 +277,11 @@ export function InfiniteCanvas({ containerRef, viewport, tool, backgroundMode = 
         <div
             ref={containerRef}
             className="relative h-full w-full select-none overflow-hidden"
-            style={{ background: theme.canvas.background, cursor }}
+            style={{ background: theme.canvas.background, cursor, touchAction: "none" }}
+            onPointerDownCapture={handleTouchStart}
+            onPointerMoveCapture={handleTouchMove}
+            onPointerUpCapture={handleTouchEnd}
+            onPointerCancelCapture={handleTouchEnd}
             onPointerDown={handlePointerDown}
             onDoubleClick={handleDoubleClick}
             onWheel={handleWheel}

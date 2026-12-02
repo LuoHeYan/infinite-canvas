@@ -85,10 +85,10 @@ export function CanvasSidePanel({ view }: { view: CanvasViewController }) {
     };
 
     if (!panelMounted) return null;
-    return <motion.div className="relative z-[60] flex h-full shrink-0" initial={{ width: 0, opacity: 0 }} animate={{ width: panelOpen ? width + 1 : 0, opacity: panelOpen ? 1 : 0 }} transition={{ duration: resizing ? 0 : PANEL_MOTION_SECONDS, ease: PANEL_EASE }} style={{ overflow: "clip", pointerEvents: panelClosing ? "none" : undefined }}>
-        <motion.aside className="relative flex h-full shrink-0 flex-col overflow-hidden border-r" initial={{ x: -48 }} animate={{ x: panelClosing ? -28 : 0 }} transition={{ duration: resizing ? 0 : PANEL_MOTION_SECONDS, ease: PANEL_EASE }} style={{ width, background: theme.toolbar.panel, borderColor: theme.toolbar.border, color: theme.node.text }} data-canvas-no-zoom>
-            <div className="flex items-center gap-5 px-4 pt-3.5">
-                {tabs.map(({ item, entry }) => <button key={entry.id} type="button" onClick={() => useCanvasSidePanelStore.setState({ selectedTab: entry.id })} className="relative flex items-center gap-1.5 pb-1.5 text-sm font-semibold transition-opacity" style={{ color: theme.node.text, opacity: activeId === entry.id ? 1 : 0.45 }}>
+    return <motion.div className="relative z-[60] flex h-full shrink-0 max-lg:absolute max-lg:inset-y-16 max-lg:left-0 max-lg:h-auto max-lg:max-w-[calc(100%-2rem)]" initial={{ width: 0, opacity: 0 }} animate={{ width: panelOpen ? width + 1 : 0, opacity: panelOpen ? 1 : 0 }} transition={{ duration: resizing ? 0 : PANEL_MOTION_SECONDS, ease: PANEL_EASE }} style={{ overflow: "clip", pointerEvents: panelClosing ? "none" : undefined }}>
+        <motion.aside className="relative flex h-full shrink-0 flex-col overflow-hidden border-r max-lg:max-w-[calc(100dvw-2rem)]" initial={{ x: -48 }} animate={{ x: panelClosing ? -28 : 0 }} transition={{ duration: resizing ? 0 : PANEL_MOTION_SECONDS, ease: PANEL_EASE }} style={{ width, background: theme.toolbar.panel, borderColor: theme.toolbar.border, color: theme.node.text }} data-canvas-no-zoom>
+            <div className="thin-scrollbar flex shrink-0 items-center gap-5 overflow-x-auto px-4 pt-3.5">
+                {tabs.map(({ item, entry }) => <button key={entry.id} type="button" aria-pressed={activeId === entry.id} onClick={() => useCanvasSidePanelStore.setState({ selectedTab: entry.id })} className="relative flex shrink-0 items-center gap-1.5 whitespace-nowrap pb-1.5 text-sm font-semibold transition-opacity max-lg:min-h-11" style={{ color: theme.node.text, opacity: activeId === entry.id ? 1 : 0.45 }}>
                     {item.icon}{item.title}
                     {activeId === entry.id ? <motion.span layoutId="sidePanelTabIndicator" className="absolute inset-x-0 -bottom-px h-0.5 rounded-full" style={{ background: theme.toolbar.activeText }} transition={{ type: "spring", stiffness: 500, damping: 34 }} /> : null}
                 </button>)}
@@ -96,7 +96,7 @@ export function CanvasSidePanel({ view }: { view: CanvasViewController }) {
             <div className="mt-2 min-h-0 flex-1 overflow-hidden">
                 {Content && current && contentView ? <PluginBoundary key={`${current.entry.id}:${current.entry.instanceId}`} pluginId={current.ctx.id} contributionId={`${current.entry.point}/${current.entry.id}`} callbackName="Content" resetKey={current.ctx}><Content ctx={current.ctx} view={contentView} /></PluginBoundary> : null}
             </div>
-            <button type="button" className="absolute inset-y-0 right-0 z-40 w-4 translate-x-1/2 cursor-col-resize" onPointerDown={startResize} aria-label="调整左侧面板宽度" />
+            <button type="button" className="absolute inset-y-0 right-0 z-40 w-4 translate-x-1/2 cursor-col-resize max-lg:hidden" onPointerDown={startResize} aria-label="调整左侧面板宽度" />
         </motion.aside>
     </motion.div>;
 }

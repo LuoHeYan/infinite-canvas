@@ -15,7 +15,7 @@ export function CanvasToolbarContent({ target, items: defaults, showLabels }: { 
             aria-label={item.tooltip ?? item.title}
             aria-pressed={item.active}
             disabled={item.disabled}
-            className={`inline-flex shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-lg transition hover:bg-black/5 disabled:pointer-events-none disabled:opacity-40 dark:hover:bg-white/10 [&_svg]:size-4 ${nodeToolbar ? "mx-1 h-9 px-2.5 text-[15px]" : "h-8 min-w-8 px-2 text-xs"}`}
+            className={`inline-flex shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-lg transition hover:bg-black/5 disabled:pointer-events-none disabled:opacity-40 dark:hover:bg-white/10 max-lg:min-h-11 max-lg:min-w-11 [&_svg]:size-4 ${nodeToolbar ? "mx-1 h-9 px-2.5 text-[15px]" : "h-8 min-w-8 px-2 text-xs"}`}
             style={{ color: item.active && target.location === "canvas.zoomControls" ? theme.toolbar.activeText : item.danger ? "var(--destructive)" : theme.toolbar.item, background: item.active ? theme.toolbar.activeBg : undefined }}
             onClick={() => execute(item)}
         >
