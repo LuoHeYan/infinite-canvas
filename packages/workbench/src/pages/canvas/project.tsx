@@ -712,9 +712,10 @@ function InfiniteCanvasPage({ project, session }: { project: CanvasProject; sess
     const handleNodePointerDown = useCallback((event: ReactPointerEvent, nodeId: string) => {
         if ((event.target as Element).closest("button,a,input,textarea,select,[contenteditable='true'],[data-canvas-no-zoom],video,audio")) return;
         const currentNodes = nodesRef.current;
-        if (currentNodes.find((node) => node.id === nodeId)?.type !== CanvasNodeType.Text) event.preventDefault();
+        const isTextNode = currentNodes.find((node) => node.id === nodeId)?.type === CanvasNodeType.Text;
+        if (!isTextNode) event.preventDefault();
         event.stopPropagation();
-        event.currentTarget.setPointerCapture(event.pointerId);
+        if (!isTextNode) event.currentTarget.setPointerCapture(event.pointerId);
         // Capture already selected the node; this only starts dragging, with a fallback selection if capture did not run.
         const nextSelected = pendingSelectionRef.current ?? selectNodeByEvent(event, nodeId).nextSelected;
         pendingSelectionRef.current = null;
