@@ -48,7 +48,7 @@ function CanvasSidePanelAction({ ctx, canvasScope }: CanvasActionProps) {
                 else panel.openPanel();
             }}
             aria-label={open ? "收起面板" : "展开面板"}
-            className="grid size-7 shrink-0 place-items-center rounded-full transition hover:bg-black/5 dark:hover:bg-white/10"
+            className="grid size-7 shrink-0 place-items-center rounded-full transition hover:bg-black/5 max-lg:size-11 dark:hover:bg-white/10"
             style={{ color: theme.node.text }}
         >
             {open ? <PanelLeftClose className="size-4" /> : <PanelLeftOpen className="size-4" />}
@@ -68,7 +68,7 @@ function CanvasProjectMenu({ ctx, canvasScope }: CanvasActionProps) {
         open={menuOpen}
         onOpenChange={(open) => { if (!open || !ctx.signal.aborted && !canvasScope.signal.aborted) setMenuOpen(open); }}>
         <PopoverTrigger asChild>
-            <button type="button" className="grid size-7 shrink-0 place-items-center rounded-full transition hover:bg-black/5 dark:hover:bg-white/10" style={{ color: theme.node.text }} aria-label="打开画布菜单">
+            <button type="button" className="grid size-7 shrink-0 place-items-center rounded-full transition hover:bg-black/5 max-lg:size-11 dark:hover:bg-white/10" style={{ color: theme.node.text }} aria-label="打开画布菜单">
                 <Menu className="size-4" />
             </button>
         </PopoverTrigger>
@@ -124,11 +124,11 @@ function CanvasProjectTitle({ ctx, canvasScope }: CanvasActionProps) {
                 if (event.key === "Enter") void finishEditing();
                 if (event.key === "Escape") { edit.current = null; setEditing(false); }
             }}
-            className="min-w-0 max-w-[280px] bg-transparent p-0 text-left text-lg font-semibold tracking-normal outline-none"
+            className="min-w-0 max-w-[280px] bg-transparent p-0 text-left text-lg font-semibold tracking-normal outline-none max-lg:w-[35dvw] max-lg:text-base"
             style={{ color: theme.node.text }}
         /> : <button
             type="button"
-            className="max-w-[280px] truncate border-b border-dashed border-transparent text-left text-lg font-semibold tracking-normal transition hover:border-current"
+            className="min-w-0 max-w-[280px] truncate border-b border-dashed border-transparent text-left text-lg font-semibold tracking-normal transition hover:border-current max-lg:max-w-[35dvw] max-lg:text-base"
             onDoubleClick={() => {
                 if (ctx.signal.aborted) return;
                 edit.current = { title: project.title, pending: false };
